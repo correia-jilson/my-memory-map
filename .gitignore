@@ -43,4 +43,4 @@ memory-web-*.json
 !.env.example
 
 # Windows
-Thumbs.db
+Thumbs.dbc

@@ -1,13 +1,37 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { deleteThought, loadThoughts, saveThought, type Thought } from './db';
 
 export default function App() {
   const [text, setText] = useState('');
-  const [thoughts, setThoughts] = useState<string[]>([]);
+  const [thoughts, setThoughts] = useState<Thought[]>([]);
+  const [error, setError] = useState('');
 
-  function add() {
+  // Runs once, when the app opens.
+  useEffect(() => {
+    loadThoughts().then(setThoughts, () => setError('Could not open your saved thoughts.'));
+  }, []);
+
+  async function add() {
     if (!text.trim()) return;
-    setThoughts([text.trim(), ...thoughts]);
-    setText('');
+    const thought = { id: crypto.randomUUID(), text: text.trim(), createdAt: Date.now() };
+    try {
+      await saveThought(thought);
+      setThoughts((old) => [thought, ...old]);
+      setText('');
+      setError('');
+    } catch {
+      setError('That thought was not saved. Try again.');
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await deleteThought(id);
+      setThoughts((old) => old.filter((t) => t.id !== id));
+      setError('');
+    } catch {
+      setError('That thought was not deleted. Try again.');
+    }
   }
 
   return (
@@ -21,8 +45,13 @@ export default function App() {
         />
         <button>Add</button>
       </form>
+      {error && <p role="alert">{error}</p>}
       <ul>
-        {thoughts.map((thought, i) => <li key={i}>{thought}</li>)}
+        {thoughts.map((t) => (
+          <li key={t.id}>
+            {t.text} <button onClick={() => remove(t.id)}>Delete</button>
+          </li>
+        ))}
       </ul>
     </main>
   );

@@ -2,6 +2,8 @@ export interface Thought {
   id: string;
   text: string;
   createdAt: number;
+  vec?: Float32Array; // the meaning, as numbers
+  model?: string; // which model made them
 }
 
 // Open the database, creating it the first time.

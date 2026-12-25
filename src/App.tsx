@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { deleteThought, loadThoughts, saveThought, type Thought } from './db';
+import { embed, MODEL } from './embed';
 
 export default function App() {
   const [text, setText] = useState('');
@@ -11,9 +12,28 @@ export default function App() {
     loadThoughts().then(setThoughts, () => setError('Could not open your saved thoughts.'));
   }, []);
 
+    // Whenever the list changes, read the next thought the model hasn't seen yet.
+  useEffect(() => {
+    const next = thoughts.find((t) => t.model !== MODEL);
+    if (!next) return;
+    let outdated = false;
+    embed(next.text)
+      .then(async (vec) => {
+        if (outdated) return;
+        const done = { ...next, vec, model: MODEL };
+        await saveThought(done);
+        setThoughts((old) => old.map((t) => (t.id === done.id ? done : t)));
+      })
+      .catch((e) => {
+        console.error(e);
+        setError('The model could not read your thoughts. They are still saved.');
+      });
+    return () => { outdated = true; };
+  }, [thoughts]);
+
   async function add() {
     if (!text.trim()) return;
-    const thought = { id: crypto.randomUUID(), text: text.trim(), createdAt: Date.now() };
+    const thought: Thought = { id: crypto.randomUUID(), text: text.trim(), createdAt: Date.now() };
     try {
       await saveThought(thought);
       setThoughts((old) => [thought, ...old]);
@@ -46,10 +66,16 @@ export default function App() {
         <button>Add</button>
       </form>
       {error && <p role="alert">{error}</p>}
-      <ul>
+            <ul>
         {thoughts.map((t) => (
           <li key={t.id}>
             {t.text} <button onClick={() => remove(t.id)}>Delete</button>
+            <br />
+            <small>
+              {t.vec
+                ? `${t.vec.length} numbers: ${[...t.vec.slice(0, 4)].map((n) => n.toFixed(2)).join(', ')}…`
+                : 'Reading…'}
+            </small>
           </li>
         ))}
       </ul>

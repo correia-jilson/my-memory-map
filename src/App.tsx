@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { findLinks } from './connect';
 import { deleteThought, loadThoughts, saveThought, type Thought } from './db';
 import { embed, MODEL } from './embed';
 
@@ -6,13 +7,17 @@ export default function App() {
   const [text, setText] = useState('');
   const [thoughts, setThoughts] = useState<Thought[]>([]);
   const [error, setError] = useState('');
+  const [min, setMin] = useState(() => Number(localStorage.getItem('min')) || 0.25);
+
+  // Work out the links again only when the thoughts or the slider change.
+  const links = useMemo(() => findLinks(thoughts, min), [thoughts, min]);
 
   // Runs once, when the app opens.
   useEffect(() => {
     loadThoughts().then(setThoughts, () => setError('Could not open your saved thoughts.'));
   }, []);
 
-    // Whenever the list changes, read the next thought the model hasn't seen yet.
+  // Whenever the list changes, read the next thought the model hasn't seen yet.
   useEffect(() => {
     const next = thoughts.find((t) => t.model !== MODEL);
     if (!next) return;
@@ -54,6 +59,21 @@ export default function App() {
     }
   }
 
+  function changeMin(value: number) {
+    setMin(value);
+    localStorage.setItem('min', String(value));
+  }
+
+  // The thoughts linked to this one, closest first.
+  function relatedTo(id: string) {
+    return links
+      .filter((l) => l.a === id || l.b === id)
+      .map((l) => ({
+        score: l.score,
+        thought: thoughts.find((t) => t.id === (l.a === id ? l.b : l.a))!,
+      }));
+  }
+
   return (
     <main>
       <h1>Memory Web</h1>
@@ -66,16 +86,27 @@ export default function App() {
         <button>Add</button>
       </form>
       {error && <p role="alert">{error}</p>}
-            <ul>
+      <label>
+        How alike thoughts must be to connect: {min.toFixed(2)}{' '}
+        <input
+          type="range" min="0.1" max="0.6" step="0.01"
+          value={min}
+          onChange={(e) => changeMin(Number(e.target.value))}
+        />
+      </label>
+      <p>{thoughts.length} thoughts, {links.length} connections</p>
+      <ul>
         {thoughts.map((t) => (
           <li key={t.id}>
             {t.text} <button onClick={() => remove(t.id)}>Delete</button>
-            <br />
-            <small>
-              {t.vec
-                ? `${t.vec.length} numbers: ${[...t.vec.slice(0, 4)].map((n) => n.toFixed(2)).join(', ')}…`
-                : 'Reading…'}
-            </small>
+            {!t.vec && <small> Reading…</small>}
+            <ul>
+              {relatedTo(t.id).map((r) => (
+                <li key={r.thought.id}>
+                  <small>{r.score.toFixed(2)} {r.thought.text}</small>
+                </li>
+              ))}
+            </ul>
           </li>
         ))}
       </ul>

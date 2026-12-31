@@ -2,15 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { findLinks } from './connect';
 import { deleteThought, loadThoughts, saveThought, type Thought } from './db';
 import { embed, MODEL } from './embed';
+import { findThemes } from './themes';
 
 export default function App() {
   const [text, setText] = useState('');
   const [thoughts, setThoughts] = useState<Thought[]>([]);
   const [error, setError] = useState('');
+  const [completed, setCompleted] = useState<Thought | null>(null);
   const [min, setMin] = useState(() => Number(localStorage.getItem('min')) || 0.25);
 
   // Work out the links again only when the thoughts or the slider change.
   const links = useMemo(() => findLinks(thoughts, min), [thoughts, min]);
+  const themes = useMemo(() => findThemes(thoughts, links), [thoughts, links]);
+  const inTheme = new Set(themes.flatMap((theme) => theme.thoughts.map((t) => t.id)));
+  const loose = thoughts.filter((t) => !inTheme.has(t.id));
 
   // Runs once, when the app opens.
   useEffect(() => {
@@ -49,13 +54,27 @@ export default function App() {
     }
   }
 
-  async function remove(id: string) {
+  // Ticking a thought deletes it, but remembers it so you can undo.
+  async function complete(thought: Thought) {
     try {
-      await deleteThought(id);
-      setThoughts((old) => old.filter((t) => t.id !== id));
+      await deleteThought(thought.id);
+      setThoughts((old) => old.filter((t) => t.id !== thought.id));
+      setCompleted(thought);
       setError('');
     } catch {
-      setError('That thought was not deleted. Try again.');
+      setError('That thought was not removed. Try again.');
+    }
+  }
+
+  async function undo() {
+    if (!completed) return;
+    try {
+      await saveThought(completed);
+      setThoughts((old) => [...old, completed].sort((a, b) => b.createdAt - a.createdAt));
+      setCompleted(null);
+      setError('');
+    } catch {
+      setError('That thought could not be brought back. Try again.');
     }
   }
 
@@ -72,6 +91,24 @@ export default function App() {
         score: l.score,
         thought: thoughts.find((t) => t.id === (l.a === id ? l.b : l.a))!,
       }));
+  }
+
+  function showThought(t: Thought) {
+    return (
+      <li key={t.id}>
+        <label>
+          <input type="checkbox" checked={false} onChange={() => complete(t)} /> {t.text}
+        </label>
+        {!t.vec && <small> Reading…</small>}
+        <ul>
+          {relatedTo(t.id).map((r) => (
+            <li key={r.thought.id}>
+              <small>{r.score.toFixed(2)} {r.thought.text}</small>
+            </li>
+          ))}
+        </ul>
+      </li>
+    );
   }
 
   return (
@@ -94,22 +131,25 @@ export default function App() {
           onChange={(e) => changeMin(Number(e.target.value))}
         />
       </label>
-      <p>{thoughts.length} thoughts, {links.length} connections</p>
-      <ul>
-        {thoughts.map((t) => (
-          <li key={t.id}>
-            {t.text} <button onClick={() => remove(t.id)}>Delete</button>
-            {!t.vec && <small> Reading…</small>}
-            <ul>
-              {relatedTo(t.id).map((r) => (
-                <li key={r.thought.id}>
-                  <small>{r.score.toFixed(2)} {r.thought.text}</small>
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
+      <p>{thoughts.length} thoughts, {links.length} connections, {themes.length} themes</p>
+      {completed && (
+        <p role="status">
+          Completed: {completed.text} <button onClick={undo}>Undo</button>
+        </p>
+      )}
+
+      {themes.map((theme) => (
+        <section key={theme.id}>
+          <h2>{theme.name}</h2>
+          <ul>{theme.thoughts.map(showThought)}</ul>
+        </section>
+      ))}
+      {loose.length > 0 && (
+        <section>
+          <h2>Not connected yet</h2>
+          <ul>{loose.map(showThought)}</ul>
+        </section>
+      )}
     </main>
   );
 }

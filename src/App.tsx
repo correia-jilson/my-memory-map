@@ -3,19 +3,21 @@ import { findLinks } from './connect';
 import { deleteThought, loadThoughts, saveThought, type Thought } from './db';
 import { embed, MODEL } from './embed';
 import { findThemes } from './themes';
+import { WebMap } from './WebMap';
 
 export default function App() {
   const [text, setText] = useState('');
   const [thoughts, setThoughts] = useState<Thought[]>([]);
   const [error, setError] = useState('');
   const [completed, setCompleted] = useState<Thought | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [themeId, setThemeId] = useState<string | null>(null);
   const [min, setMin] = useState(() => Number(localStorage.getItem('min')) || 0.25);
 
   // Work out the links again only when the thoughts or the slider change.
   const links = useMemo(() => findLinks(thoughts, min), [thoughts, min]);
   const themes = useMemo(() => findThemes(thoughts, links), [thoughts, links]);
-  const inTheme = new Set(themes.flatMap((theme) => theme.thoughts.map((t) => t.id)));
-  const loose = thoughts.filter((t) => !inTheme.has(t.id));
+  const open = thoughts.find((t) => t.id === selected);
 
   // Runs once, when the app opens.
   useEffect(() => {
@@ -60,6 +62,7 @@ export default function App() {
       await deleteThought(thought.id);
       setThoughts((old) => old.filter((t) => t.id !== thought.id));
       setCompleted(thought);
+      setSelected(null);
       setError('');
     } catch {
       setError('That thought was not removed. Try again.');
@@ -93,63 +96,74 @@ export default function App() {
       }));
   }
 
-  function showThought(t: Thought) {
-    return (
-      <li key={t.id}>
-        <label>
-          <input type="checkbox" checked={false} onChange={() => complete(t)} /> {t.text}
-        </label>
-        {!t.vec && <small> Reading…</small>}
-        <ul>
-          {relatedTo(t.id).map((r) => (
-            <li key={r.thought.id}>
-              <small>{r.score.toFixed(2)} {r.thought.text}</small>
-            </li>
-          ))}
-        </ul>
-      </li>
-    );
+  function pick(id: string | null) {
+    setSelected(id);
+    setThemeId(null);
   }
 
   return (
     <main>
-      <h1>Memory Web</h1>
-      <form onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="What's on your mind?"
-        />
-        <button>Add</button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      <label>
-        How alike thoughts must be to connect: {min.toFixed(2)}{' '}
-        <input
-          type="range" min="0.1" max="0.6" step="0.01"
-          value={min}
-          onChange={(e) => changeMin(Number(e.target.value))}
-        />
-      </label>
-      <p>{thoughts.length} thoughts, {links.length} connections, {themes.length} themes</p>
-      {completed && (
-        <p role="status">
-          Completed: {completed.text} <button onClick={undo}>Undo</button>
-        </p>
+      <WebMap
+        thoughts={thoughts} links={links} themes={themes}
+        selected={open?.id ?? null} theme={themeId} onPick={pick}
+      />
+
+      <aside className="side">
+        <h1>Memory Web</h1>
+        {themes.map((t) => (
+          <button
+            key={t.id}
+            className="plain"
+            aria-pressed={t.id === themeId}
+            onClick={() => { setSelected(null); setThemeId(t.id === themeId ? null : t.id); }}
+          >
+            {t.name} <small>{t.thoughts.length}</small>
+          </button>
+        ))}
+        <label>
+          <small>How alike to connect: {min.toFixed(2)}</small>
+          <input
+            type="range" min="0.1" max="0.6" step="0.01"
+            value={min}
+            onChange={(e) => changeMin(Number(e.target.value))}
+          />
+        </label>
+      </aside>
+
+      {open && (
+        <aside className="panel">
+          <button className="plain" onClick={() => pick(null)}>Close</button>
+          <h2>{open.text}</h2>
+          <label>
+            <input type="checkbox" checked={false} onChange={() => complete(open)} /> Completed
+          </label>
+          <h3>Connected to {relatedTo(open.id).length || 'nothing yet'}</h3>
+          {relatedTo(open.id).map((r) => (
+            <button key={r.thought.id} className="plain" onClick={() => pick(r.thought.id)}>
+              {r.thought.text} <small>{r.score.toFixed(2)}</small>
+            </button>
+          ))}
+        </aside>
       )}
 
-      {themes.map((theme) => (
-        <section key={theme.id}>
-          <h2>{theme.name}</h2>
-          <ul>{theme.thoughts.map(showThought)}</ul>
-        </section>
-      ))}
-      {loose.length > 0 && (
-        <section>
-          <h2>Not connected yet</h2>
-          <ul>{loose.map(showThought)}</ul>
-        </section>
-      )}
+      <div className="bottom">
+        {!error && thoughts.some((t) => t.model !== MODEL) && <p role="status">Reading your thoughts…</p>}
+        {error && <p role="alert">{error}</p>}
+        {completed && (
+          <p role="status">
+            Completed: {completed.text} <button onClick={undo}>Undo</button>
+          </p>
+        )}
+        <form onSubmit={(e) => { e.preventDefault(); add(); }}>
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="What's on your mind?"
+            aria-label="New thought"
+          />
+          <button disabled={!text.trim()}>Add</button>
+        </form>
+      </div>
     </main>
   );
 }
